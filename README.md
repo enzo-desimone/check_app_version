@@ -13,7 +13,7 @@
 
 ---
 
-**Check App Version** is the complete **Flutter in-app update and version checker** for **Android, iOS, Web, macOS, Windows, and Linux**. Check installed versions automatically against the **Apple App Store**, **Google Play Store**, or a custom **remote/local JSON** config. Handle **force updates**, **soft updates**, **smart snooze ("remind me later")**, and **version skipping** with declarative **`UpdateGate`** widgets and ready-to-use **Material 3 & adaptive Cupertino** UIs.
+**Check App Version** is the complete **Flutter in-app update and version checker** for **Android, iOS, Web (WASM), macOS, Windows, and Linux**. Check installed versions automatically against the **Apple App Store**, **Google Play Store**, or a custom **remote/local JSON** config. Handle **force updates**, **soft updates**, **smart snooze ("remind me later")**, and **version skipping** with declarative **`UpdateGate`** widgets and ready-to-use **Material 3 & adaptive Cupertino** UIs.
 
 ---
 
@@ -35,6 +35,8 @@
 - [⚙️ Caching & Update Policies](#️-caching--update-policies)
 - [🔄 Migration Guide (v2.x ➔ v3.x)](#-migration-guide-v2x--v3x)
 - [📄 API Reference](#-api-reference)
+- [🆚 Platform & Feature Matrix](#-platform--feature-matrix)
+- [❓ Frequently Asked Questions (FAQ)](#-frequently-asked-questions-faq)
 - [🤝 Contributing & License](#-contributing--license)
 
 ---
@@ -64,7 +66,7 @@ Or add it directly to your `pubspec.yaml`:
 
 ```yaml
 dependencies:
-  check_app_version: ^3.1.0
+  check_app_version: ^3.1.1
 ```
 
 ---
@@ -508,6 +510,33 @@ if (decision.shouldUpdate && context.mounted) {
 | `clearSnooze()` | `void` | Resets active snooze timers and skipped versions. |
 | `clearCache()` | `void` | Flushes all entries from in-memory cache. |
 | `invalidateCache(key)` | `void` | Removes a specific entry from cache. |
+
+---
+
+## 🆚 Platform & Feature Matrix
+
+| Capability | Android | iOS | macOS | Windows | Linux | Web & WASM |
+|---|:---:|:---:|:---:|:---:|:---:|:---:|
+| **Remote / Local JSON Version Check** | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
+| **Zero-Backend Official Store Lookup** | ✅ (Google Play) | ✅ (App Store) | ✅ (Mac App Store) | via JSON | via JSON | via JSON |
+| **Mandatory (Force) & Soft Updates** | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
+| **Declarative `UpdateGate` (`checkOnResume`)** | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
+| **Smart Snooze & Skip Version** | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
+| **Material 3 UI (Dialog, Modal, Page, Overlay)** | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
+| **Adaptive Native `CupertinoAlertDialog`** | Material 3 | ✅ Cupertino | ✅ Cupertino | Material 3 | Material 3 | Material 3 |
+
+---
+
+## ❓ Frequently Asked Questions (FAQ)
+
+### How do I enforce a mandatory force update in Flutter on iOS and Android?
+Set `"force_update": true` and configure `"min_required_version"` (or `"min_required_build"`) in your JSON config—or pass `forceUpdate: true` to `CheckAppVersion.fromStores()`. When `decision.isForceUpdate` is `true`, `showUpdateDialog`, `showUpdateModal`, and `showUpdatePage` automatically disable back navigation (`PopScope(canPop: false)`) and barrier dismissal.
+
+### Can I check for app updates on the App Store and Google Play without a custom backend?
+Yes! Call `await CheckAppVersion.fromStores()` or pass `source: 'store'` to `UpdateGate`. The package queries the Apple iTunes Lookup API and Google Play Store directly using your app's installed bundle/package identifier.
+
+### Is `check_app_version` compatible with Flutter Web and WASM (`--wasm`)?
+Yes. All native platform lookups are isolated behind conditional `dart.library.js_interop` imports, making `check_app_version` 100% compatible with Flutter Web and Dart WASM runtimes.
 
 ---
 

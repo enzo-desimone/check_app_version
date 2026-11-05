@@ -1,16 +1,16 @@
-# example
+# Check App Version — Flutter Example App
 
-A new Flutter project.
+Interactive showcase demonstrating all features of the [`check_app_version`](https://pub.dev/packages/check_app_version) package across **Android, iOS, Web (WASM), macOS, Windows, and Linux**:
 
-## Getting Started
+- **Zero-Backend Store Lookup (`CheckAppVersion.fromStores()`)**: Queries the Apple App Store and Google Play Store directly.
+- **Declarative `UpdateGate` Wrapper**: Automatically checks for updates on startup and when resuming from the background (`checkOnResume: true`).
+- **Material 3 & Adaptive Cupertino Dialogs (`adaptive: true`)**: Native iOS/macOS `CupertinoAlertDialog` and themed Material 3 `AlertDialog`.
+- **Smart Snooze & Skip Version**: Built-in `"Remind me later"` (`snoozeDuration`) and `"Skip this version"` (`showSkipVersion: true`) support.
+- **Modal Bottom Sheet, Full-Screen Blocking Page & Animated Top Overlay Banner**.
 
-This project is a starting point for a Flutter application.
+## Run the Example
 
-A few resources to get you started if this is your first Flutter project:
-
-- [Lab: Write your first Flutter app](https://docs.flutter.dev/get-started/codelab)
-- [Cookbook: Useful Flutter samples](https://docs.flutter.dev/cookbook)
-
-For help getting started with Flutter development, view the
-[online documentation](https://docs.flutter.dev/), which offers tutorials,
-samples, guidance on mobile development, and a full API reference.
+```bash
+cd example
+flutter run
+```

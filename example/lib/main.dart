@@ -8,7 +8,12 @@ void main() => runApp(const ExampleApp());
 /// Endpoint URL pointing to the JSON version config.
 const _endpointUrl = 'https://besimsoft.com/example.json';
 
-/// Example app demonstrating check_app_version.
+/// Example app demonstrating check_app_version v3.1+ features:
+/// - Remote/Local JSON version check (`CheckAppVersion.get`)
+/// - Zero-backend App Store & Google Play lookup (`CheckAppVersion.fromStores`)
+/// - Declarative `UpdateGate` widget with `checkOnResume: true`
+/// - Material 3 & Adaptive Cupertino Dialogs (`adaptive: true`)
+/// - Smart Snooze (`snoozeDuration`) & Skip Version (`showSkipVersion: true`)
 class ExampleApp extends StatelessWidget {
   const ExampleApp({super.key});
 
@@ -19,7 +24,21 @@ class ExampleApp extends StatelessWidget {
       debugShowCheckedModeBanner: false,
       theme: _buildTheme(Brightness.light),
       darkTheme: _buildTheme(Brightness.dark),
-      home: const DemoPage(),
+      home: UpdateGate(
+        source: _endpointUrl,
+        style: UpdatePresentationStyle.dialog,
+        checkOnResume: true,
+        adaptive: true,
+        snoozeDuration: const Duration(days: 3),
+        showSkipVersion: true,
+        onOpenStore: () {
+          developer.log(
+            'UpdateGate: user tapped Update',
+            name: 'check_app_version.example',
+          );
+        },
+        child: const DemoPage(),
+      ),
     );
   }
 
@@ -96,24 +115,42 @@ class _DemoPageState extends State<DemoPage> {
     _logDecision(decision, 'Silent');
   }
 
-  // 2. Dialog
+  // 2. Store Lookup (Zero-Backend)
+  Future<void> _demoStoreLookup() async {
+    _appendLog('── Starting Official Store Lookup ──');
+    setState(() => _isLoading = true);
+    final decision = await CheckAppVersion.fromStores(
+      countryCode: 'us',
+      policy: const UpdatePolicy(forceRefresh: true, debugMode: true),
+    );
+    setState(() => _isLoading = false);
+    _logDecision(decision, 'StoreLookup');
+  }
+
+  // 3. Adaptive Dialog (Material 3 / Cupertino + Snooze & Skip)
   Future<void> _demoDialog() async {
-    _appendLog('── Starting Dialog Check ──');
+    _appendLog('── Starting Adaptive Dialog Check ──');
     final decision = await _runCheck();
-    _logDecision(decision, 'Dialog');
+    _logDecision(decision, 'AdaptiveDialog');
 
     if (decision.shouldUpdate && mounted) {
       await CheckAppVersion.showUpdateDialog(
         context,
         decision: decision,
+        adaptive: true,
+        snoozeDuration: const Duration(days: 3),
+        showSkipVersion: true,
         onOpenStore: () {
           _appendLog('User tapped Update in Dialog');
+        },
+        onSkipVersion: () {
+          _appendLog('User skipped version ${decision.latestVersion}');
         },
       );
     }
   }
 
-  // 3. Modal
+  // 4. Modal Bottom Sheet
   Future<void> _demoModal() async {
     _appendLog('── Starting Modal Check ──');
     final decision = await _runCheck();
@@ -123,6 +160,8 @@ class _DemoPageState extends State<DemoPage> {
       await CheckAppVersion.showUpdateModal(
         context,
         decision: decision,
+        snoozeDuration: const Duration(days: 3),
+        showSkipVersion: true,
         onOpenStore: () {
           _appendLog('User tapped Update in Modal');
         },
@@ -130,7 +169,7 @@ class _DemoPageState extends State<DemoPage> {
     }
   }
 
-  // 4. Overlay
+  // 5. Overlay Banner
   Future<void> _demoOverlay() async {
     _appendLog('── Starting Overlay Check ──');
     final decision = await _runCheck();
@@ -144,7 +183,7 @@ class _DemoPageState extends State<DemoPage> {
     }
   }
 
-  // 5. Route
+  // 6. Full-Screen Route
   Future<void> _demoRoute() async {
     _appendLog('── Starting Route Check ──');
     final decision = await _runCheck();
@@ -174,6 +213,14 @@ class _DemoPageState extends State<DemoPage> {
         backgroundColor: Colors.transparent,
         elevation: 0,
         actions: [
+          IconButton(
+            icon: const Icon(Icons.snooze_rounded),
+            tooltip: 'Reset Snooze & Skipped Versions',
+            onPressed: () {
+              CheckAppVersion.clearSnooze();
+              _appendLog('Cleared active snooze & skipped versions');
+            },
+          ),
           IconButton(
             icon: const Icon(Icons.cleaning_services_rounded),
             tooltip: 'Clear Logs',
@@ -210,7 +257,13 @@ class _DemoPageState extends State<DemoPage> {
                         onTap: _demoSilent,
                       ),
                       _ActionCard(
-                        title: 'Dialog UI',
+                        title: 'Store Lookup',
+                        icon: Icons.storefront_rounded,
+                        color: Colors.indigo,
+                        onTap: _demoStoreLookup,
+                      ),
+                      _ActionCard(
+                        title: 'Adaptive Dialog',
                         icon: Icons.info_outline_rounded,
                         color: colorScheme.secondary,
                         onTap: _demoDialog,
@@ -245,8 +298,9 @@ class _DemoPageState extends State<DemoPage> {
                   width: double.infinity,
                   decoration: BoxDecoration(
                     color: colorScheme.surfaceContainer,
-                    borderRadius:
-                        const BorderRadius.vertical(top: Radius.circular(32)),
+                    borderRadius: const BorderRadius.vertical(
+                      top: Radius.circular(32),
+                    ),
                     boxShadow: [
                       BoxShadow(
                         // ignore: deprecated_member_use
@@ -278,8 +332,9 @@ class _DemoPageState extends State<DemoPage> {
                               const SizedBox(
                                 width: 20,
                                 height: 20,
-                                child:
-                                    CircularProgressIndicator(strokeWidth: 2),
+                                child: CircularProgressIndicator(
+                                  strokeWidth: 2,
+                                ),
                               ),
                           ],
                         ),
@@ -291,8 +346,9 @@ class _DemoPageState extends State<DemoPage> {
                                 child: Text(
                                   'Ready to check versions...',
                                   style: theme.textTheme.bodyMedium?.copyWith(
-                                    color: colorScheme.onSurface
-                                        .withAlpha(128), // ~0.5
+                                    color: colorScheme.onSurface.withAlpha(
+                                      128,
+                                    ), // ~0.5
                                   ),
                                 ),
                               )
@@ -311,10 +367,8 @@ class _DemoPageState extends State<DemoPage> {
                                     ),
                                     child: Text(
                                       _logs[index],
-                                      style:
-                                          theme.textTheme.bodySmall?.copyWith(
-                                        fontFamily: 'monospace',
-                                      ),
+                                      style: theme.textTheme.bodySmall
+                                          ?.copyWith(fontFamily: 'monospace'),
                                     ),
                                   );
                                 },
@@ -334,6 +388,7 @@ class _DemoPageState extends State<DemoPage> {
               child: SafeArea(
                 child: UpdateOverlay(
                   decision: _overlayDecision!,
+                  snoozeDuration: const Duration(days: 1),
                   onOpenStore: () {
                     _appendLog('Overlay: user tapped Update');
                     setState(() => _showOverlay = false);
@@ -379,19 +434,19 @@ class _DemoPageState extends State<DemoPage> {
                 child: Text(
                   'Check App Version',
                   style: Theme.of(context).textTheme.titleLarge?.copyWith(
-                        fontWeight: FontWeight.bold,
-                        color: colorScheme.onPrimaryContainer,
-                      ),
+                    fontWeight: FontWeight.bold,
+                    color: colorScheme.onPrimaryContainer,
+                  ),
                 ),
               ),
             ],
           ),
           const SizedBox(height: 8),
           Text(
-            'Demonstrating unified API checks via HTTP endpoint.',
+            'Demonstrating App Store, Google Play & JSON version checks.',
             style: Theme.of(context).textTheme.bodyMedium?.copyWith(
-                  color: colorScheme.onPrimaryContainer.withAlpha(204), // ~0.8
-                ),
+              color: colorScheme.onPrimaryContainer.withAlpha(204), // ~0.8
+            ),
           ),
         ],
       ),
@@ -437,9 +492,9 @@ class _ActionCard extends StatelessWidget {
               Text(
                 title,
                 style: Theme.of(context).textTheme.titleMedium?.copyWith(
-                      fontWeight: FontWeight.bold,
-                      color: color,
-                    ),
+                  fontWeight: FontWeight.bold,
+                  color: color,
+                ),
               ),
             ],
           ),

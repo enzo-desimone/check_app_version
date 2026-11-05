@@ -1,5 +1,9 @@
 # Changelog
 
+## 3.1.1
+
+- **Documentation & Example Showcase**: Updated the `example` app, `README.md`, and `pubspec.yaml` metadata (`documentation`) to showcase `CheckAppVersion.fromStores()`, `UpdateGate`, adaptive Cupertino dialogs, smart snooze, and platform feature matrix.
+
 ## 3.1.0
 
 - **Zero-Backend Store Lookup**: Added `CheckAppVersion.fromStores()` and `'store'` source support to query Apple App Store (iOS/macOS) and Google Play Store (Android) directly.
