@@ -96,13 +96,15 @@ class _DemoPageState extends State<DemoPage> {
       _endpointUrl,
       policy: const UpdatePolicy(forceRefresh: true, debugMode: true),
     );
-    setState(() => _isLoading = false);
+    if (mounted) setState(() => _isLoading = false);
     return decision;
   }
 
   void _logDecision(UpdateDecision decision, String action) {
+    if (!mounted) return;
     _appendLog(
-      '[$action] Result: ${decision.reason.name} | '
+      '[$action] Result: ${decision.reason.name}'
+      '${decision.isCached ? ' (cached)' : ''} | '
       'Update required: ${decision.shouldUpdate} | '
       'Force: ${decision.isForceUpdate}',
     );
@@ -120,9 +122,9 @@ class _DemoPageState extends State<DemoPage> {
     _appendLog('── Starting Official Store Lookup ──');
     setState(() => _isLoading = true);
     final decision = await CheckAppVersion.fromStores(
-      countryCode: 'us',
       policy: const UpdatePolicy(forceRefresh: true, debugMode: true),
     );
+    if (!mounted) return;
     setState(() => _isLoading = false);
     _logDecision(decision, 'StoreLookup');
   }
@@ -303,8 +305,7 @@ class _DemoPageState extends State<DemoPage> {
                     ),
                     boxShadow: [
                       BoxShadow(
-                        // ignore: deprecated_member_use
-                        color: Colors.black.withOpacity(0.05),
+                        color: Colors.black.withValues(alpha: 0.05),
                         blurRadius: 10,
                         offset: const Offset(0, -5),
                       ),

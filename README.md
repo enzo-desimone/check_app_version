@@ -66,7 +66,7 @@ Or add it directly to your `pubspec.yaml`:
 
 ```yaml
 dependencies:
-  check_app_version: ^3.1.1
+  check_app_version: ^3.2.0
 ```
 
 ---
@@ -136,7 +136,7 @@ Don't want to host a `version.json` file? Query the **Apple App Store** (iOS/mac
 
 ```dart
 final decision = await CheckAppVersion.fromStores(
-  countryCode: 'us',   // Two-letter ISO store country code
+  countryCode: 'us',   // Optional: defaults to the device locale's country
   forceUpdate: false,  // Set true to treat store updates as mandatory
 );
 
@@ -149,6 +149,11 @@ if (decision.shouldUpdate && context.mounted) {
   );
 }
 ```
+
+> [!WARNING]
+> - **Country**: the app must be available in the queried store country, otherwise the result is `UpdateReason.platformUnsupported`. Without `countryCode` the device locale's country is used (falling back to `us`).
+> - **`forceUpdate: true`**: stores show a new version before every user can download it (staged rollouts, review propagation). Forcing on the store version can block users on an update they can't install yet; prefer a JSON config for mandatory updates.
+> - **Google Play** has no public API: the version is read from the store page and may break if Google changes its markup. The check then returns `UpdateReason.parseError` rather than a wrong decision.
 
 ---
 
@@ -169,6 +174,8 @@ UpdateGate(
 )
 ```
 
+Only one check or prompt runs at a time: resuming the app while a check is in flight or a prompt is open does not start another one. A `customChecker` result goes through the same snooze and skip rules as `source`.
+
 ---
 
 ## ⏸️ Smart Snooze & Skip Version
@@ -176,7 +183,8 @@ UpdateGate(
 Prevent update fatigue on non-mandatory updates (`isForceUpdate == false`). Mandatory updates **always** bypass snooze and skip states.
 
 ```dart
-// Automatically snooze when the user taps "Later" or "Skip this version" in UI:
+// Snooze automatically when the user taps "Later" (or dismisses the prompt),
+// and offer "Skip this version":
 CheckAppVersion.showUpdateDialog(
   context,
   decision: decision,
@@ -189,6 +197,35 @@ CheckAppVersion.showUpdateDialog(
 CheckAppVersion.snooze(const Duration(days: 2));
 CheckAppVersion.skipVersion('1.6.0');
 CheckAppVersion.clearSnooze();
+```
+
+### Keeping snooze across app restarts
+
+Snooze and skip state lives in memory. To keep it across restarts, save it whenever it changes and restore it on startup, with any storage you already use (here `shared_preferences`):
+
+```dart
+Future<void> setUpSnoozePersistence() async {
+  final prefs = await SharedPreferences.getInstance();
+
+  final until = prefs.getString('cav_snoozed_until');
+  CheckAppVersion.restoreSnooze(
+    snoozedUntil: until == null ? null : DateTime.tryParse(until),
+    skippedVersions: prefs.getStringList('cav_skipped_versions') ?? const [],
+  );
+
+  CheckAppVersion.snoozeChanges.addListener(() {
+    final snoozedUntil = CheckAppVersion.snoozedUntil;
+    if (snoozedUntil == null) {
+      prefs.remove('cav_snoozed_until');
+    } else {
+      prefs.setString('cav_snoozed_until', snoozedUntil.toIso8601String());
+    }
+    prefs.setStringList(
+      'cav_skipped_versions',
+      CheckAppVersion.skippedVersions.toList(),
+    );
+  });
+}
 ```
 
 ---
@@ -272,6 +309,13 @@ The configuration supports granular multi-platform control. You can configure on
 > [!NOTE]
 > **Priority Rule**: Hard minimums (`min_required_build` & `min_required_version`) take precedence over soft targets (`latest_build` & `latest_version`). If an app falls below the minimum requirement and `force_update: true`, it is classified as a mandatory update.
 
+**How versions are compared**
+
+- Versions are compared numerically segment by segment (`1.10.0` > `1.9.0`, `1.2` == `1.2.0`).
+- Only the leading numbers count: a leading `v`, pre-release tags and build metadata are ignored, so `v1.2.3`, `1.2.3-beta.1` and `1.2.3+45` all equal `1.2.3`.
+- Build checks need a numeric installed build number. If it isn't numeric (e.g. an iOS `CFBundleVersion` of `3.0.0.7`), the build checks are skipped and only versions are compared.
+- Parsing is lenient: a numeric `app_store_id`, a quoted build number (`"36"`) or `"true"` are accepted. A malformed block of one platform doesn't affect the others.
+
 ---
 
 ## 🎨 Presentation Layouts
@@ -287,17 +331,19 @@ CheckAppVersion.showUpdateDialog(
   context,
   decision: decision,
   onOpenStore: () => openStore(),
-  onLater: () => print('User clicked later'), // Optional callback
+  onLater: () => print('User clicked later'), // Called after the dialog closes
   title: 'Update Available',                 // Optional custom title
   message: 'A new version is waiting for you!', // Optional custom message
   updateLabel: 'Update Now',
   laterLabel: 'Later',
-  popAfterPressed: true, // Automatically dismisses dialog on update tap
+  popAfterPressed: true, // Buttons close the dialog (never for mandatory updates)
   adaptive: true,        // Renders CupertinoAlertDialog on iOS/macOS
   snoozeDuration: const Duration(days: 3),
   showSkipVersion: true,
 );
 ```
+
+Tapping outside a soft update dialog (or going back) counts as "Later": the snooze is applied and `onLater` is called.
 
 ### 2. Modal Bottom Sheet
 
@@ -354,7 +400,7 @@ Stack(
 ```
 
 > [!TIP]
-> **Automatic Dismissal (`popAfterPressed`)**: All modal and dialog helpers default to `popAfterPressed: true`, automatically dismissing the popup when the user taps the update button.
+> **Automatic Dismissal (`popAfterPressed`)**: All modal and dialog helpers default to `popAfterPressed: true`, automatically dismissing the popup when the user taps a button. Mandatory updates (`isForceUpdate == true`) are never dismissed: the dialog, modal or page stays in place after "Update" is tapped, so the user can't continue without updating.
 
 ---
 
@@ -391,16 +437,17 @@ if (decision.shouldUpdate) {
 | `latestBuild` | `int?` | Server-defined latest build number. |
 | `appStoreId` | `String?` | iOS/macOS App Store ID (if configured). |
 | `productId` | `String?` | Windows Store product ID (if configured). |
+| `isCached` | `bool` | `true` if the decision was served from the in-memory cache. |
 
 ### `UpdateReason` Enum
 
 - `UpdateReason.upToDate`: Installed version satisfies all thresholds.
 - `UpdateReason.belowMinimum`: Installed version or build is below minimum required threshold.
 - `UpdateReason.belowLatest`: Installed version or build is below latest release (eligible for soft update).
-- `UpdateReason.cached`: Decision served from in-memory cache.
+- `UpdateReason.cached`: **Deprecated**, no longer returned. Cached decisions keep their original reason; check `decision.isCached` instead.
 - `UpdateReason.snoozed`: Soft update prompt was suppressed because the user snoozed it.
 - `UpdateReason.skippedVersion`: Soft update prompt was suppressed because the user skipped this version.
-- `UpdateReason.networkError`: Network request failed or HTTP status code != 200.
+- `UpdateReason.networkError`: Network request failed or HTTP status code != 200 (also on web when the app's `version.json` can't be loaded).
 - `UpdateReason.parseError`: Payload could not be parsed as valid JSON.
 - `UpdateReason.platformUnsupported`: Current platform is missing from the `platforms` node in JSON.
 
@@ -408,7 +455,7 @@ if (decision.shouldUpdate) {
 
 ## ⚙️ Caching & Update Policies
 
-By default, every successful check is cached in memory for **10 minutes**. You can fine-tune this with `UpdatePolicy`:
+By default, every successful check is cached in memory for **10 minutes** (errors are never cached), and concurrent checks of the same source share a single request. You can fine-tune this with `UpdatePolicy`:
 
 ```dart
 final decision = await CheckAppVersion.get(
@@ -431,9 +478,12 @@ final decision = await CheckAppVersion.get(
 // Invalidate all cached decisions across your app
 CheckAppVersion.clearCache();
 
-// Invalidate a specific source cache entry
-CheckAppVersion.invalidateCache(cacheKey);
+// Invalidate the cached decisions of one source (the value passed to get)
+CheckAppVersion.invalidateCache('https://example.com/version.json');
+CheckAppVersion.invalidateCache('store'); // every fromStores() result
 ```
+
+`CheckAppVersion.get` and `CheckAppVersion.fromStores` also accept an `httpClient` (e.g. a `MockClient` from `package:http/testing.dart` in tests).
 
 ---
 
@@ -500,7 +550,7 @@ if (decision.shouldUpdate && context.mounted) {
 
 | Method | Return Type | Description |
 |---|---|---|
-| `get(source, {policy})` | `Future<UpdateDecision>` | Evaluates app version against a remote URL, local asset, raw JSON string, or `'store'`. |
+| `get(source, {policy, httpClient})` | `Future<UpdateDecision>` | Evaluates app version against a remote URL, local asset, raw JSON string, or `'store'`. |
 | `fromStores({...})` | `Future<UpdateDecision>` | Queries Apple App Store (iOS/macOS) or Google Play Store (Android) directly. |
 | `showUpdateDialog(context, ...)` | `Future<void>` | Shows a Material 3 AlertDialog or adaptive `CupertinoAlertDialog`. |
 | `showUpdateModal(context, ...)` | `Future<void>` | Shows a themed Modal Bottom Sheet. |
@@ -508,8 +558,11 @@ if (decision.shouldUpdate && context.mounted) {
 | `snooze(duration)` | `void` | Snoozes soft update notifications for the specified `Duration`. |
 | `skipVersion(version)` | `void` | Marks a specific version string as skipped for soft updates. |
 | `clearSnooze()` | `void` | Resets active snooze timers and skipped versions. |
+| `snoozedUntil` / `skippedVersions` | `DateTime?` / `Set<String>` | Current snooze state, e.g. to persist it. |
+| `restoreSnooze({snoozedUntil, skippedVersions})` | `void` | Restores a previously saved snooze state. |
+| `snoozeChanges` | `Listenable` | Notifies whenever the snooze state changes. |
 | `clearCache()` | `void` | Flushes all entries from in-memory cache. |
-| `invalidateCache(key)` | `void` | Removes a specific entry from cache. |
+| `invalidateCache(source)` | `void` | Removes the cached results of one source. |
 
 ---
 
@@ -536,7 +589,7 @@ Set `"force_update": true` and configure `"min_required_version"` (or `"min_requ
 Yes! Call `await CheckAppVersion.fromStores()` or pass `source: 'store'` to `UpdateGate`. The package queries the Apple iTunes Lookup API and Google Play Store directly using your app's installed bundle/package identifier.
 
 ### Is `check_app_version` compatible with Flutter Web and WASM (`--wasm`)?
-Yes. All native platform lookups are isolated behind conditional `dart.library.js_interop` imports, making `check_app_version` 100% compatible with Flutter Web and Dart WASM runtimes.
+Yes. All native platform lookups are isolated behind conditional `dart.library.js_interop` imports, making `check_app_version` compatible with Flutter Web and Dart WASM runtimes. On the web the installed version is read from the `version.json` that `flutter build web` generates, resolved against the page's `<base href>` (so nested routes and sub-folder deployments work). Make sure your server serves that file.
 
 ---
 

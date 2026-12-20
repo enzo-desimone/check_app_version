@@ -20,14 +20,15 @@ class CheckForUpdate {
   ///
   /// [platform] — the [SupportedPlatform] to look up.
   /// [installedVersion] — currently installed version.
-  /// [installedBuild] — currently installed build.
+  /// [installedBuild] — currently installed build, or `null` when it is
+  /// unknown (build checks are then skipped).
   ///
   /// Throws if the repository fails (network, parse,
   /// etc.). The caller is responsible for catching.
   Future<UpdateDecision> call({
     required SupportedPlatform platform,
     required String installedVersion,
-    required int installedBuild,
+    required int? installedBuild,
   }) async {
     final info = await _repository.getVersionInfo();
 
@@ -38,7 +39,7 @@ class CheckForUpdate {
         isForceUpdate: false,
         reason: UpdateReason.platformUnsupported,
         installedVersion: installedVersion,
-        installedBuild: installedBuild,
+        installedBuild: installedBuild ?? 0,
       );
     }
 

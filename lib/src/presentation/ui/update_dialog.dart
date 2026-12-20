@@ -1,23 +1,25 @@
-import 'package:check_app_version/src/data/cache/snooze_manager.dart';
 import 'package:check_app_version/src/domain/entities/update_decision.dart';
+import 'package:check_app_version/src/presentation/ui/update_defaults.dart';
+import 'package:check_app_version/src/presentation/ui/update_prompt_actions.dart';
 import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
 
 /// Shows a themed [AlertDialog] (or [CupertinoAlertDialog] when
 /// [adaptive] is `true` on iOS/macOS) informing the user about an
-/// available update.
+/// available update. Completes when the dialog closes.
 ///
 /// - [decision] — the result of the version check.
 /// - [onOpenStore] — callback to open the store page.
-/// - [onLater] — callback when user taps "Later"
-///   (only shown if not a force update).
+/// - [onLater] — called after "Later" is tapped, or when a soft update
+///   dialog is dismissed by tapping outside or going back.
 /// - [title] — dialog title override.
 /// - [message] — dialog message override.
 /// - [updateLabel] — text for the update button.
 /// - [laterLabel] — text for the later button.
-/// - [popAfterPressed] — automatically dismisses dialog on update tap.
+/// - [popAfterPressed] — closes the dialog when a button is tapped.
+///   Mandatory updates are never closed.
 /// - [adaptive] — renders a native `CupertinoAlertDialog` on iOS/macOS.
-/// - [snoozeDuration] — automatically snoozes soft updates when "Later" is tapped.
+/// - [snoozeDuration] — snoozes soft updates on "Later" or dismissal.
 /// - [showSkipVersion] — shows a "Skip this version" action for soft updates.
 /// - [skipLabel] — text for the skip version button.
 /// - [onSkipVersion] — optional callback when the user skips the version.
@@ -26,129 +28,96 @@ Future<void> showUpdateDialog(
   required UpdateDecision decision,
   required VoidCallback onOpenStore,
   VoidCallback? onLater,
-  String title = 'Update Available',
+  String title = UpdateDefaults.dialogTitle,
   String? message,
-  String updateLabel = 'Update',
-  String laterLabel = 'Later',
+  String updateLabel = UpdateDefaults.updateLabel,
+  String laterLabel = UpdateDefaults.laterLabel,
   bool popAfterPressed = true,
   bool adaptive = false,
   Duration? snoozeDuration,
   bool showSkipVersion = false,
-  String skipLabel = 'Skip this version',
+  String skipLabel = UpdateDefaults.skipLabel,
   VoidCallback? onSkipVersion,
-}) {
+}) async {
+  final actions = UpdatePromptActions(
+    decision: decision,
+    onOpenStore: onOpenStore,
+    popAfterPressed: popAfterPressed,
+    onLater: onLater,
+    onSkipVersion: onSkipVersion,
+    snoozeDuration: snoozeDuration,
+  );
   final theme = Theme.of(context);
-  final body =
-      message ??
-      (decision.isForceUpdate
-          ? 'A required update (v${decision.requiredMinVersion}) '
-                'is available. Please update to continue.'
-          : 'A new version'
-                '${decision.latestVersion != null ? " (v${decision.latestVersion})" : ""} '
-                'is available.');
-
-  final canSkip =
-      showSkipVersion &&
-      !decision.isForceUpdate &&
-      (decision.latestVersion?.trim().isNotEmpty ?? false);
-
+  final body = message ?? UpdateDefaults.dialogMessage(decision);
+  final canSkip = actions.canSkip(showSkipVersion: showSkipVersion);
   final useCupertino =
       adaptive &&
       (theme.platform == TargetPlatform.iOS ||
           theme.platform == TargetPlatform.macOS);
 
-  void handleLater(BuildContext ctx) {
-    if (snoozeDuration != null) {
-      SnoozeManager.instance.snooze(snoozeDuration);
-    }
-    if (onLater != null) {
-      onLater();
-    } else {
-      Navigator.of(ctx).pop();
-    }
-  }
-
-  void handleSkip(BuildContext ctx) {
-    final latest = decision.latestVersion?.trim();
-    if (latest != null && latest.isNotEmpty) {
-      SnoozeManager.instance.skipVersion(latest);
-    }
-    if (popAfterPressed) {
-      Navigator.of(ctx).pop();
-    }
-    onSkipVersion?.call();
-  }
-
-  void handleUpdate(BuildContext ctx) {
-    if (popAfterPressed) {
-      Navigator.of(ctx).pop();
-    }
-    onOpenStore();
-  }
-
   if (useCupertino) {
-    return showCupertinoDialog<void>(
+    await showCupertinoDialog<void>(
       context: context,
-      barrierDismissible: !decision.isForceUpdate,
-      builder: (ctx) {
-        return PopScope(
-          canPop: !decision.isForceUpdate,
-          child: CupertinoAlertDialog(
-            title: Text(title),
-            content: Padding(
-              padding: const EdgeInsets.only(top: 8),
-              child: Text(body),
-            ),
-            actions: [
-              if (canSkip)
-                CupertinoDialogAction(
-                  onPressed: () => handleSkip(ctx),
-                  child: Text(skipLabel),
-                ),
-              if (!decision.isForceUpdate)
-                CupertinoDialogAction(
-                  onPressed: () => handleLater(ctx),
-                  child: Text(laterLabel),
-                ),
-              CupertinoDialogAction(
-                isDefaultAction: true,
-                onPressed: () => handleUpdate(ctx),
-                child: Text(updateLabel),
-              ),
-            ],
+      barrierDismissible: actions.isDismissible,
+      builder: (ctx) => PopScope(
+        canPop: actions.isDismissible,
+        child: CupertinoAlertDialog(
+          title: Text(title),
+          content: Padding(
+            padding: const EdgeInsets.only(top: 8),
+            child: Text(body),
           ),
-        );
-      },
-    );
-  }
-
-  return showDialog<void>(
-    context: context,
-    barrierDismissible: !decision.isForceUpdate,
-    builder: (ctx) {
-      return PopScope(
-        canPop: !decision.isForceUpdate,
-        child: AlertDialog(
-          title: Text(title, style: theme.textTheme.titleLarge),
-          content: Text(body, style: theme.textTheme.bodyMedium),
           actions: [
             if (canSkip)
-              TextButton(
-                onPressed: () => handleSkip(ctx),
+              CupertinoDialogAction(
+                onPressed: () => actions.skip(ctx),
                 child: Text(skipLabel),
               ),
-            if (!decision.isForceUpdate)
-              TextButton(
-                onPressed: () => handleLater(ctx),
+            if (actions.isDismissible)
+              CupertinoDialogAction(
+                onPressed: () => actions.later(ctx),
                 child: Text(laterLabel),
               ),
-            FilledButton(
-              onPressed: () => handleUpdate(ctx),
+            CupertinoDialogAction(
+              isDefaultAction: true,
+              onPressed: () => actions.update(ctx),
               child: Text(updateLabel),
             ),
           ],
         ),
-      );
-    },
-  );
+      ),
+    );
+  } else {
+    await showDialog<void>(
+      context: context,
+      barrierDismissible: actions.isDismissible,
+      builder: (ctx) => PopScope(
+        canPop: actions.isDismissible,
+        child: AlertDialog(
+          title: Text(title, style: theme.textTheme.titleLarge),
+          content: SingleChildScrollView(
+            child: Text(body, style: theme.textTheme.bodyMedium),
+          ),
+          actions: [
+            if (canSkip)
+              TextButton(
+                onPressed: () => actions.skip(ctx),
+                child: Text(skipLabel),
+              ),
+            if (actions.isDismissible)
+              TextButton(
+                onPressed: () => actions.later(ctx),
+                child: Text(laterLabel),
+              ),
+            FilledButton(
+              onPressed: () => actions.update(ctx),
+              child: Text(updateLabel),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  actions.onClosed();
 }

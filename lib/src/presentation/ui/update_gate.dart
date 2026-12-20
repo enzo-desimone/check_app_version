@@ -1,4 +1,9 @@
-import 'package:check_app_version/check_app_version.dart';
+import 'package:check_app_version/src/check_app_version_facade.dart';
+import 'package:check_app_version/src/data/cache/snooze_manager.dart';
+import 'package:check_app_version/src/domain/entities/update_decision.dart';
+import 'package:check_app_version/src/domain/entities/update_policy.dart';
+import 'package:check_app_version/src/presentation/ui/update_defaults.dart';
+import 'package:check_app_version/src/presentation/ui/update_overlay.dart';
 import 'package:flutter/material.dart';
 
 /// Presentation style used by [UpdateGate] when an update is available.
@@ -89,7 +94,8 @@ class UpdateGate extends StatefulWidget {
   /// Optional custom label for the "Skip this version" button.
   final String? skipLabel;
 
-  /// Optional callback when the user taps "Later".
+  /// Optional callback when the user taps "Later" or dismisses a soft
+  /// update prompt.
   final VoidCallback? onLater;
 
   /// Optional callback when the user taps "Skip this version".
@@ -98,7 +104,10 @@ class UpdateGate extends StatefulWidget {
   /// Optional listener invoked every time a version check completes.
   final ValueChanged<UpdateDecision>? onDecision;
 
-  /// Optional custom check function (useful for testing or custom pipelines).
+  /// Optional custom check function (useful for testing or custom
+  /// pipelines). Its result goes through the same snooze / skip rules as
+  /// [source] when [UpdatePolicy.respectSnooze] is `true`; if it throws,
+  /// the check is reported as [UpdateReason.networkError].
   final Future<UpdateDecision> Function()? customChecker;
 
   @override
@@ -107,7 +116,11 @@ class UpdateGate extends StatefulWidget {
 
 class _UpdateGateState extends State<UpdateGate> with WidgetsBindingObserver {
   UpdateDecision? _overlayDecision;
-  bool _isPromptActive = false;
+
+  /// `true` while a check runs or a prompt is open. Set before the first
+  /// `await`, so a resume during a check can't start a second one and
+  /// stack two prompts.
+  bool _isBusy = false;
 
   Duration? get _effectiveSnooze =>
       widget.snoozeDuration ?? widget.policy.snoozeDuration;
@@ -116,9 +129,7 @@ class _UpdateGateState extends State<UpdateGate> with WidgetsBindingObserver {
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      _evaluateVersion();
-    });
+    WidgetsBinding.instance.addPostFrameCallback((_) => _evaluateVersion());
   }
 
   @override
@@ -135,108 +146,117 @@ class _UpdateGateState extends State<UpdateGate> with WidgetsBindingObserver {
   }
 
   Future<void> _evaluateVersion() async {
-    if (!mounted || _isPromptActive) return;
-
-    final decision = widget.customChecker != null
-        ? await widget.customChecker!()
-        : await CheckAppVersion.get(widget.source, policy: widget.policy);
-
-    if (!mounted) return;
-    widget.onDecision?.call(decision);
-
-    if (!decision.shouldUpdate) {
-      if (_overlayDecision != null) {
-        setState(() => _overlayDecision = null);
-      }
-      return;
-    }
-
-    if (widget.style == UpdatePresentationStyle.overlay) {
-      setState(() => _overlayDecision = decision);
-      return;
-    }
-
-    _isPromptActive = true;
+    if (!mounted || _isBusy) return;
+    _isBusy = true;
     try {
-      switch (widget.style) {
-        case UpdatePresentationStyle.dialog:
-          await CheckAppVersion.showUpdateDialog(
-            context,
-            decision: decision,
-            onOpenStore: widget.onOpenStore,
-            onLater: widget.onLater,
-            title: widget.title ?? 'Update Available',
-            message: widget.message,
-            updateLabel: widget.updateLabel ?? 'Update',
-            laterLabel: widget.laterLabel ?? 'Later',
-            adaptive: widget.adaptive,
-            snoozeDuration: _effectiveSnooze,
-            showSkipVersion: widget.showSkipVersion,
-            skipLabel: widget.skipLabel ?? 'Skip this version',
-            onSkipVersion: widget.onSkipVersion,
-          );
-        case UpdatePresentationStyle.modal:
-          await CheckAppVersion.showUpdateModal(
-            context,
-            decision: decision,
-            onOpenStore: widget.onOpenStore,
-            onLater: widget.onLater,
-            title: widget.title ?? 'Update Required',
-            message: widget.message,
-            updateLabel: widget.updateLabel ?? 'Update Now',
-            laterLabel: widget.laterLabel ?? 'Later',
-            snoozeDuration: _effectiveSnooze,
-            showSkipVersion: widget.showSkipVersion,
-            skipLabel: widget.skipLabel ?? 'Skip this version',
-            onSkipVersion: widget.onSkipVersion,
-          );
-        case UpdatePresentationStyle.page:
-          await CheckAppVersion.showUpdatePage<void>(
-            context,
-            decision: decision,
-            onOpenStore: widget.onOpenStore,
-            title: widget.title ?? 'Update Required',
-            message: widget.message,
-            updateLabel: widget.updateLabel ?? 'Update Now',
-          );
-        case UpdatePresentationStyle.overlay:
-          break;
+      final decision = await _runCheck();
+      if (!mounted) return;
+      widget.onDecision?.call(decision);
+
+      if (!decision.shouldUpdate) {
+        if (_overlayDecision != null) setState(() => _overlayDecision = null);
+        return;
       }
+      await _present(decision);
     } finally {
-      _isPromptActive = false;
+      _isBusy = false;
     }
+  }
+
+  Future<UpdateDecision> _runCheck() async {
+    final checker = widget.customChecker;
+    if (checker == null) {
+      return CheckAppVersion.get(widget.source, policy: widget.policy);
+    }
+    try {
+      final decision = await checker();
+      return widget.policy.respectSnooze
+          ? SnoozeManager.instance.apply(decision)
+          : decision;
+    } catch (_) {
+      return const UpdateDecision.error(UpdateReason.networkError);
+    }
+  }
+
+  Future<void> _present(UpdateDecision decision) {
+    switch (widget.style) {
+      case UpdatePresentationStyle.overlay:
+        setState(() => _overlayDecision = decision);
+        return Future.value();
+      case UpdatePresentationStyle.dialog:
+        return CheckAppVersion.showUpdateDialog(
+          context,
+          decision: decision,
+          onOpenStore: widget.onOpenStore,
+          onLater: widget.onLater,
+          title: widget.title ?? UpdateDefaults.dialogTitle,
+          message: widget.message,
+          updateLabel: widget.updateLabel ?? UpdateDefaults.updateLabel,
+          laterLabel: widget.laterLabel ?? UpdateDefaults.laterLabel,
+          adaptive: widget.adaptive,
+          snoozeDuration: _effectiveSnooze,
+          showSkipVersion: widget.showSkipVersion,
+          skipLabel: widget.skipLabel ?? UpdateDefaults.skipLabel,
+          onSkipVersion: widget.onSkipVersion,
+        );
+      case UpdatePresentationStyle.modal:
+        return CheckAppVersion.showUpdateModal(
+          context,
+          decision: decision,
+          onOpenStore: widget.onOpenStore,
+          onLater: widget.onLater,
+          title: widget.title ?? UpdateDefaults.requiredTitle,
+          message: widget.message,
+          updateLabel: widget.updateLabel ?? UpdateDefaults.updateNowLabel,
+          laterLabel: widget.laterLabel ?? UpdateDefaults.laterLabel,
+          snoozeDuration: _effectiveSnooze,
+          showSkipVersion: widget.showSkipVersion,
+          skipLabel: widget.skipLabel ?? UpdateDefaults.skipLabel,
+          onSkipVersion: widget.onSkipVersion,
+        );
+      case UpdatePresentationStyle.page:
+        return CheckAppVersion.showUpdatePage<void>(
+          context,
+          decision: decision,
+          onOpenStore: widget.onOpenStore,
+          title: widget.title ?? UpdateDefaults.requiredTitle,
+          message: widget.message,
+          updateLabel: widget.updateLabel ?? UpdateDefaults.updateNowLabel,
+        );
+    }
+  }
+
+  void _onOverlayDismissed() {
+    if (mounted) setState(() => _overlayDecision = null);
+    widget.onLater?.call();
   }
 
   @override
   Widget build(BuildContext context) {
-    final overlayDecision = _overlayDecision;
-    if (widget.style != UpdatePresentationStyle.overlay ||
-        overlayDecision == null ||
-        !overlayDecision.shouldUpdate) {
-      return widget.child;
-    }
+    if (widget.style != UpdatePresentationStyle.overlay) return widget.child;
 
+    // The child always stays the first child of the same Stack, so showing
+    // or hiding the banner never rebuilds the app below it from scratch.
+    final overlayDecision = _overlayDecision;
     return Stack(
+      fit: StackFit.passthrough,
+      alignment: Alignment.topLeft,
       children: [
         widget.child,
-        Positioned(
-          top: 0,
-          left: 0,
-          right: 0,
-          child: UpdateOverlay(
-            decision: overlayDecision,
-            onOpenStore: widget.onOpenStore,
-            message: widget.message,
-            updateLabel: widget.updateLabel ?? 'Update',
-            snoozeDuration: _effectiveSnooze,
-            onDismiss: () {
-              if (mounted) {
-                setState(() => _overlayDecision = null);
-              }
-              widget.onLater?.call();
-            },
+        if (overlayDecision != null)
+          Positioned(
+            top: 0,
+            left: 0,
+            right: 0,
+            child: UpdateOverlay(
+              decision: overlayDecision,
+              onOpenStore: widget.onOpenStore,
+              message: widget.message,
+              updateLabel: widget.updateLabel ?? UpdateDefaults.updateLabel,
+              snoozeDuration: _effectiveSnooze,
+              onDismiss: _onOverlayDismissed,
+            ),
           ),
-        ),
       ],
     );
   }

@@ -1,3 +1,4 @@
+import 'package:check_app_version/src/domain/entities/json_readers.dart';
 import 'package:check_app_version/src/domain/entities/platform_version_config.dart';
 import 'package:check_app_version/src/domain/entities/supported_platform.dart';
 
@@ -16,23 +17,30 @@ class VersionInfo {
   ///
   /// Platform keys in the JSON (e.g. `"android"`,
   /// `"ios"`) are parsed into [SupportedPlatform] values.
-  /// Unknown platform keys are silently ignored.
+  /// Unknown platform keys, and platform blocks that are not JSON objects,
+  /// are ignored so that one malformed block cannot break the others.
+  ///
+  /// Throws a [FormatException] if `platforms` is present but is not a
+  /// JSON object.
   factory VersionInfo.fromJson(Map<String, dynamic> json) {
-    final platformsJson = json['platforms'] as Map<String, dynamic>? ?? {};
+    final rawPlatforms = json['platforms'];
+    final platformsJson = readMap(rawPlatforms);
+    if (rawPlatforms != null && platformsJson == null) {
+      throw const FormatException('"platforms" must be a JSON object.');
+    }
 
     final platforms = <SupportedPlatform, PlatformVersionConfig>{};
-    for (final entry in platformsJson.entries) {
-      final platform = SupportedPlatform.tryParse(entry.key);
-      if (platform != null) {
-        platforms[platform] = PlatformVersionConfig.fromJson(
-          entry.value as Map<String, dynamic>,
-        );
+    for (final MapEntry(:key, :value) in (platformsJson ?? const {}).entries) {
+      final platform = SupportedPlatform.tryParse(key);
+      final configJson = readMap(value);
+      if (platform != null && configJson != null) {
+        platforms[platform] = PlatformVersionConfig.fromJson(configJson);
       }
     }
 
     return VersionInfo(
-      appId: json['app_id'] as String?,
-      configVersion: json['config_version'] as int?,
+      appId: readString(json['app_id']),
+      configVersion: readInt(json['config_version']),
       platforms: platforms,
     );
   }
@@ -79,8 +87,13 @@ class VersionInfo {
           _mapsEqual(platforms, other.platforms);
 
   @override
-  int get hashCode =>
-      Object.hash(appId, configVersion, Object.hashAll(platforms.entries));
+  int get hashCode => Object.hash(
+    appId,
+    configVersion,
+    Object.hashAllUnordered(
+      platforms.entries.map((e) => Object.hash(e.key, e.value)),
+    ),
+  );
 
   @override
   String toString() =>

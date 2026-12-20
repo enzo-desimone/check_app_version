@@ -105,6 +105,69 @@ void main() {
     });
   });
 
+  group('VersionInfo.fromJson leniency', () {
+    test('accepts numeric ids, numeric strings and string booleans', () {
+      final info = VersionInfo.fromJson(const {
+        'config_version': '2',
+        'platforms': {
+          'ios': {
+            'bundle_id': 'com.example.app',
+            'app_store_id': 1234567890,
+            'min_required_version': '1.0.0',
+            'min_required_build': '36',
+            'latest_build': 40.0,
+            'force_update': 'true',
+          },
+        },
+      });
+
+      expect(info.configVersion, 2);
+      final ios = info.platforms[SupportedPlatform.ios]!;
+      expect(ios.appStoreId, '1234567890');
+      expect(ios.minRequiredBuild, 36);
+      expect(ios.latestBuild, 40);
+      expect(ios.forceUpdate, isTrue);
+    });
+
+    test('unconvertible values fall back to defaults', () {
+      final config = PlatformVersionConfig.fromJson(const {
+        'min_required_version': ['1.0.0'],
+        'min_required_build': 'abc',
+        'force_update': 'maybe',
+      });
+      expect(config.minRequiredVersion, '0.0.0');
+      expect(config.minRequiredBuild, 0);
+      expect(config.forceUpdate, isFalse);
+    });
+
+    test('a malformed platform block does not break the others', () {
+      final info = VersionInfo.fromJson(const {
+        'platforms': {
+          'web': 'not an object',
+          'android': {'min_required_version': '2.0.0', 'force_update': true},
+        },
+      });
+      expect(info.platforms.keys, [SupportedPlatform.android]);
+      expect(info.platforms[SupportedPlatform.android]!.forceUpdate, isTrue);
+    });
+
+    test('platforms that is not an object is a FormatException', () {
+      expect(
+        () => VersionInfo.fromJson(const {'platforms': <Object>[]}),
+        throwsFormatException,
+      );
+    });
+  });
+
+  group('VersionInfo equality', () {
+    test('equal objects have equal hash codes', () {
+      final a = VersionInfo.fromJson(fullJson);
+      final b = VersionInfo.fromJson(fullJson);
+      expect(a, equals(b));
+      expect(a.hashCode, b.hashCode);
+    });
+  });
+
   group('VersionInfo.toJson', () {
     test('round-trips through fromJson/toJson', () {
       final original = VersionInfo.fromJson(fullJson);

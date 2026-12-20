@@ -1,18 +1,20 @@
 import 'package:check_app_version/src/domain/entities/update_decision.dart';
+import 'package:check_app_version/src/presentation/ui/update_defaults.dart';
 import 'package:flutter/material.dart';
 
-/// A full-screen page shown when a mandatory update is
-/// required.
+/// A full-screen page informing the user about an update.
 ///
-/// Blocks navigation and forces the user to update.
+/// For mandatory updates (`decision.isForceUpdate`) it blocks back
+/// navigation and is never closed, so the user can't continue without
+/// updating. For soft updates it can be left normally.
 class UpdatePage extends StatelessWidget {
   /// Creates an [UpdatePage].
   const UpdatePage({
     required this.decision,
     required this.onOpenStore,
-    this.title = 'Update Required',
+    this.title = UpdateDefaults.requiredTitle,
     this.message,
-    this.updateLabel = 'Update Now',
+    this.updateLabel = UpdateDefaults.updateNowLabel,
     this.icon = Icons.system_update,
     this.popAfterPressed = true,
     super.key,
@@ -27,7 +29,8 @@ class UpdatePage extends StatelessWidget {
   /// Page title.
   final String title;
 
-  /// Optional body message.
+  /// Optional body message. Defaults to a text that matches the decision
+  /// (unsupported version for minimum violations, new version otherwise).
   final String? message;
 
   /// Label for the update button.
@@ -36,28 +39,29 @@ class UpdatePage extends StatelessWidget {
   /// Icon displayed above the title.
   final IconData icon;
 
-  /// Whether to pop the page after the update button is pressed.
+  /// Whether to leave the page after the update button is pressed.
+  /// Ignored for mandatory updates.
   final bool popAfterPressed;
+
+  void _onUpdatePressed(BuildContext context) {
+    if (popAfterPressed && !decision.isForceUpdate) {
+      Navigator.of(context).maybePop();
+    }
+    onOpenStore();
+  }
 
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    final body =
-        message ??
-        'Your current version '
-            '(${decision.installedVersion}) is no longer '
-            'supported.\n\n'
-            'Please update to version '
-            '${decision.requiredMinVersion} or later to '
-            'continue using this app.';
+    final body = message ?? UpdateDefaults.pageMessage(decision);
 
     return PopScope(
       canPop: !decision.isForceUpdate,
       child: Scaffold(
         body: SafeArea(
           child: Center(
-            child: Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 32),
+            child: SingleChildScrollView(
+              padding: const EdgeInsets.symmetric(horizontal: 32, vertical: 24),
               child: Column(
                 mainAxisSize: MainAxisSize.min,
                 children: [
@@ -79,12 +83,7 @@ class UpdatePage extends StatelessWidget {
                     width: double.infinity,
                     height: 48,
                     child: FilledButton(
-                      onPressed: () {
-                        if (popAfterPressed) {
-                          Navigator.of(context).pop();
-                        }
-                        onOpenStore();
-                      },
+                      onPressed: () => _onUpdatePressed(context),
                       child: Text(updateLabel),
                     ),
                   ),

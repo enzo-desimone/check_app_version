@@ -1,141 +1,120 @@
-import 'package:check_app_version/src/data/cache/snooze_manager.dart';
 import 'package:check_app_version/src/domain/entities/update_decision.dart';
+import 'package:check_app_version/src/presentation/ui/update_defaults.dart';
+import 'package:check_app_version/src/presentation/ui/update_prompt_actions.dart';
 import 'package:flutter/material.dart';
 
-/// Shows a modal bottom sheet for update prompts.
+/// Shows a modal bottom sheet for update prompts. Completes when the sheet
+/// closes.
 ///
-/// Non-dismissible when [decision.isForceUpdate] is true.
+/// Non-dismissible when `decision.isForceUpdate` is true: the sheet then
+/// stays open even after the update button is tapped. Dismissing a soft
+/// update sheet (swipe, tap outside, back) counts as "Later".
+/// The content scrolls when it doesn't fit (landscape, large fonts).
 Future<void> showUpdateModal(
   BuildContext context, {
   required UpdateDecision decision,
   required VoidCallback onOpenStore,
   VoidCallback? onLater,
-  String title = 'Update Required',
+  String title = UpdateDefaults.requiredTitle,
   String? message,
-  String updateLabel = 'Update Now',
-  String laterLabel = 'Later',
+  String updateLabel = UpdateDefaults.updateNowLabel,
+  String laterLabel = UpdateDefaults.laterLabel,
   bool popAfterPressed = true,
   Duration? snoozeDuration,
   bool showSkipVersion = false,
-  String skipLabel = 'Skip this version',
+  String skipLabel = UpdateDefaults.skipLabel,
   VoidCallback? onSkipVersion,
-}) {
+}) async {
+  final actions = UpdatePromptActions(
+    decision: decision,
+    onOpenStore: onOpenStore,
+    popAfterPressed: popAfterPressed,
+    onLater: onLater,
+    onSkipVersion: onSkipVersion,
+    snoozeDuration: snoozeDuration,
+  );
   final theme = Theme.of(context);
-  final body =
-      message ??
-      (decision.isForceUpdate
-          ? 'Version ${decision.requiredMinVersion} or later '
-                'is required. Please update to continue '
-                'using this app.'
-          : 'A new version'
-                '${decision.latestVersion != null ? " (v${decision.latestVersion})" : ""} '
-                'is available. Would you like to update?');
+  final body = message ?? UpdateDefaults.modalMessage(decision);
+  final canSkip = actions.canSkip(showSkipVersion: showSkipVersion);
 
-  final canSkip =
-      showSkipVersion &&
-      !decision.isForceUpdate &&
-      (decision.latestVersion?.trim().isNotEmpty ?? false);
-
-  return showModalBottomSheet<void>(
+  await showModalBottomSheet<void>(
     context: context,
-    isDismissible: !decision.isForceUpdate,
-    enableDrag: !decision.isForceUpdate,
+    isDismissible: actions.isDismissible,
+    enableDrag: actions.isDismissible,
     isScrollControlled: true,
     shape: const RoundedRectangleBorder(
       borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
     ),
-    builder: (ctx) {
-      return PopScope(
-        canPop: !decision.isForceUpdate,
-        child: SafeArea(
-          child: Padding(
-            padding: const EdgeInsets.fromLTRB(24, 24, 24, 32),
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Container(
-                  width: 40,
-                  height: 4,
-                  margin: const EdgeInsets.only(bottom: 24),
-                  decoration: BoxDecoration(
-                    // ignore: deprecated_member_use
-                    color: theme.colorScheme.onSurfaceVariant.withOpacity(0.4),
-                    borderRadius: BorderRadius.circular(2),
+    builder: (ctx) => PopScope(
+      canPop: actions.isDismissible,
+      child: SafeArea(
+        child: SingleChildScrollView(
+          padding: const EdgeInsets.fromLTRB(24, 24, 24, 32),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Container(
+                width: 40,
+                height: 4,
+                margin: const EdgeInsets.only(bottom: 24),
+                decoration: BoxDecoration(
+                  color: theme.colorScheme.onSurfaceVariant.withValues(
+                    alpha: 0.4,
                   ),
+                  borderRadius: BorderRadius.circular(2),
                 ),
-                Icon(
-                  Icons.system_update,
-                  size: 48,
-                  color: theme.colorScheme.primary,
+              ),
+              Icon(
+                Icons.system_update,
+                size: 48,
+                color: theme.colorScheme.primary,
+              ),
+              const SizedBox(height: 16),
+              Text(
+                title,
+                style: theme.textTheme.headlineSmall,
+                textAlign: TextAlign.center,
+              ),
+              const SizedBox(height: 12),
+              Text(
+                body,
+                style: theme.textTheme.bodyMedium,
+                textAlign: TextAlign.center,
+              ),
+              const SizedBox(height: 24),
+              SizedBox(
+                width: double.infinity,
+                child: FilledButton(
+                  onPressed: () => actions.update(ctx),
+                  child: Text(updateLabel),
                 ),
-                const SizedBox(height: 16),
-                Text(
-                  title,
-                  style: theme.textTheme.headlineSmall,
-                  textAlign: TextAlign.center,
-                ),
-                const SizedBox(height: 12),
-                Text(
-                  body,
-                  style: theme.textTheme.bodyMedium,
-                  textAlign: TextAlign.center,
-                ),
-                const SizedBox(height: 24),
+              ),
+              if (actions.isDismissible) ...[
+                const SizedBox(height: 8),
                 SizedBox(
                   width: double.infinity,
-                  child: FilledButton(
-                    onPressed: () {
-                      if (popAfterPressed) {
-                        Navigator.of(ctx).pop();
-                      }
-                      onOpenStore();
-                    },
-                    child: Text(updateLabel),
+                  child: TextButton(
+                    onPressed: () => actions.later(ctx),
+                    child: Text(laterLabel),
                   ),
                 ),
-                if (!decision.isForceUpdate) ...[
-                  const SizedBox(height: 8),
-                  SizedBox(
-                    width: double.infinity,
-                    child: TextButton(
-                      onPressed: () {
-                        if (snoozeDuration != null) {
-                          SnoozeManager.instance.snooze(snoozeDuration);
-                        }
-                        if (onLater != null) {
-                          onLater();
-                        } else {
-                          Navigator.of(ctx).pop();
-                        }
-                      },
-                      child: Text(laterLabel),
-                    ),
-                  ),
-                ],
-                if (canSkip) ...[
-                  const SizedBox(height: 4),
-                  SizedBox(
-                    width: double.infinity,
-                    child: TextButton(
-                      onPressed: () {
-                        final latest = decision.latestVersion?.trim();
-                        if (latest != null && latest.isNotEmpty) {
-                          SnoozeManager.instance.skipVersion(latest);
-                        }
-                        if (popAfterPressed) {
-                          Navigator.of(ctx).pop();
-                        }
-                        onSkipVersion?.call();
-                      },
-                      child: Text(skipLabel),
-                    ),
-                  ),
-                ],
               ],
-            ),
+              if (canSkip) ...[
+                const SizedBox(height: 4),
+                SizedBox(
+                  width: double.infinity,
+                  child: TextButton(
+                    onPressed: () => actions.skip(ctx),
+                    child: Text(skipLabel),
+                  ),
+                ),
+              ],
+            ],
           ),
         ),
-      );
-    },
+      ),
+    ),
   );
+
+  actions.onClosed();
 }

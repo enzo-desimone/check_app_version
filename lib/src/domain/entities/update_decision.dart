@@ -1,3 +1,5 @@
+import 'package:check_app_version/src/domain/entities/json_readers.dart';
+
 /// The reason for the update decision.
 enum UpdateReason {
   /// The installed version meets or exceeds all thresholds.
@@ -20,6 +22,10 @@ enum UpdateReason {
   platformUnsupported,
 
   /// The result was served from cache.
+  @Deprecated(
+    'No longer emitted: cached results keep their original reason. '
+    'Check UpdateDecision.isCached instead.',
+  )
   cached,
 
   /// Soft update prompt was suppressed because the user snoozed it.
@@ -44,25 +50,28 @@ class UpdateDecision {
     this.latestBuild,
     this.appStoreId,
     this.productId,
+    this.isCached = false,
   });
 
   /// Creates an [UpdateDecision] from a JSON map.
   factory UpdateDecision.fromJson(Map<String, dynamic> json) {
+    final reasonName = readString(json['reason']);
     return UpdateDecision(
-      shouldUpdate: json['should_update'] as bool? ?? false,
-      isForceUpdate: json['is_force_update'] as bool? ?? false,
+      shouldUpdate: readBool(json['should_update']) ?? false,
+      isForceUpdate: readBool(json['is_force_update']) ?? false,
       reason: UpdateReason.values.firstWhere(
-        (e) => e.name == json['reason'],
+        (e) => e.name == reasonName,
         orElse: () => UpdateReason.parseError,
       ),
-      installedVersion: json['installed_version'] as String? ?? '',
-      installedBuild: json['installed_build'] as int? ?? 0,
-      requiredMinVersion: json['required_min_version'] as String? ?? '',
-      requiredMinBuild: json['required_min_build'] as int? ?? 0,
-      latestVersion: json['latest_version'] as String?,
-      latestBuild: json['latest_build'] as int?,
-      appStoreId: json['app_store_id'] as String?,
-      productId: json['product_id'] as String?,
+      installedVersion: readString(json['installed_version']) ?? '',
+      installedBuild: readInt(json['installed_build']) ?? 0,
+      requiredMinVersion: readString(json['required_min_version']) ?? '',
+      requiredMinBuild: readInt(json['required_min_build']) ?? 0,
+      latestVersion: readString(json['latest_version']),
+      latestBuild: readInt(json['latest_build']),
+      appStoreId: readString(json['app_store_id']),
+      productId: readString(json['product_id']),
+      isCached: readBool(json['is_cached']) ?? false,
     );
   }
 
@@ -82,7 +91,8 @@ class UpdateDecision {
   /// Currently installed version string.
   final String installedVersion;
 
-  /// Currently installed build number.
+  /// Currently installed build number (`0` when it is unknown or not
+  /// numeric).
   final int installedBuild;
 
   /// Minimum required version from config.
@@ -103,6 +113,10 @@ class UpdateDecision {
   /// Windows Store product ID (metadata only).
   final String? productId;
 
+  /// Whether this result was served from the in-memory cache instead of a
+  /// fresh fetch. [reason] always keeps the original classification.
+  final bool isCached;
+
   /// Serializes to a JSON-compatible map.
   Map<String, dynamic> toJson() => {
     'should_update': shouldUpdate,
@@ -112,10 +126,11 @@ class UpdateDecision {
     'installed_build': installedBuild,
     'required_min_version': requiredMinVersion,
     'required_min_build': requiredMinBuild,
-    if (latestVersion != null) 'latest_version': latestVersion,
-    if (latestBuild != null) 'latest_build': latestBuild,
-    if (appStoreId != null) 'app_store_id': appStoreId,
-    if (productId != null) 'product_id': productId,
+    'latest_version': ?latestVersion,
+    'latest_build': ?latestBuild,
+    'app_store_id': ?appStoreId,
+    'product_id': ?productId,
+    'is_cached': isCached,
   };
 
   /// Returns a copy with the given fields replaced.
@@ -131,6 +146,7 @@ class UpdateDecision {
     int? latestBuild,
     String? appStoreId,
     String? productId,
+    bool? isCached,
   }) {
     return UpdateDecision(
       shouldUpdate: shouldUpdate ?? this.shouldUpdate,
@@ -144,6 +160,7 @@ class UpdateDecision {
       latestBuild: latestBuild ?? this.latestBuild,
       appStoreId: appStoreId ?? this.appStoreId,
       productId: productId ?? this.productId,
+      isCached: isCached ?? this.isCached,
     );
   }
 
@@ -162,7 +179,8 @@ class UpdateDecision {
           latestVersion == other.latestVersion &&
           latestBuild == other.latestBuild &&
           appStoreId == other.appStoreId &&
-          productId == other.productId;
+          productId == other.productId &&
+          isCached == other.isCached;
 
   @override
   int get hashCode => Object.hash(
@@ -177,6 +195,7 @@ class UpdateDecision {
     latestBuild,
     appStoreId,
     productId,
+    isCached,
   );
 
   @override
@@ -192,5 +211,6 @@ class UpdateDecision {
       'latestVersion: $latestVersion, '
       'latestBuild: $latestBuild, '
       'appStoreId: $appStoreId, '
-      'productId: $productId)';
+      'productId: $productId, '
+      'isCached: $isCached)';
 }

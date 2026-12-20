@@ -151,6 +151,62 @@ void main() {
       expect(result.reason, UpdateReason.belowMinimum);
     });
 
+    test('pre-release suffix on the installed version is ignored', () {
+      final result = VersionComparator.compare(
+        config: config(
+          minVersion: '0.0.0',
+          minBuild: 0,
+          latestBuild: null,
+          latestVersion: '1.2.1',
+        ),
+        installedVersion: '1.2.3-beta',
+        installedBuild: 0,
+      );
+      expect(result.shouldUpdate, isFalse);
+      expect(result.reason, UpdateReason.upToDate);
+    });
+
+    test('suffix on the configured version is ignored', () {
+      final result = VersionComparator.compare(
+        config: config(
+          minVersion: '0.0.0',
+          minBuild: 0,
+          latestBuild: null,
+          latestVersion: '1.2.9-hotfix',
+        ),
+        installedVersion: '1.2.3',
+        installedBuild: 0,
+      );
+      expect(result.shouldUpdate, isTrue);
+      expect(result.reason, UpdateReason.belowLatest);
+    });
+
+    test('unknown installed build skips build checks', () {
+      final result = VersionComparator.compare(
+        config: config(
+          minVersion: '1.0.0',
+          minBuild: 500,
+          latestBuild: 900,
+          latestVersion: '1.6.0',
+        ),
+        installedVersion: '1.6.0',
+        installedBuild: null,
+      );
+      expect(result.shouldUpdate, isFalse);
+      expect(result.reason, UpdateReason.upToDate);
+      expect(result.installedBuild, 0);
+    });
+
+    test('unknown installed build still checks versions', () {
+      final result = VersionComparator.compare(
+        config: config(forceUpdate: true),
+        installedVersion: '1.0.0',
+        installedBuild: null,
+      );
+      expect(result.reason, UpdateReason.belowMinimum);
+      expect(result.isForceUpdate, isTrue);
+    });
+
     test('preserves store identifiers', () {
       const cfg = PlatformVersionConfig(
         bundleId: 'com.example.app',
@@ -166,6 +222,32 @@ void main() {
       );
       expect(result.appStoreId, '123456');
       expect(result.productId, 'ABC');
+    });
+  });
+
+  group('VersionComparator.compareVersions', () {
+    int cmp(String a, String b) => VersionComparator.compareVersions(a, b);
+
+    test('orders numeric segments numerically, not lexically', () {
+      expect(cmp('1.10.0', '1.9.0'), greaterThan(0));
+      expect(cmp('2.0', '10.0'), lessThan(0));
+    });
+
+    test('treats missing segments as zero', () {
+      expect(cmp('1.2', '1.2.0'), 0);
+      expect(cmp('1.2', '1.2.0.1'), lessThan(0));
+    });
+
+    test('ignores leading v, pre-release tags and build metadata', () {
+      expect(cmp('v1.2.3', '1.2.3'), 0);
+      expect(cmp('1.2.3-beta.1', '1.2.3'), 0);
+      expect(cmp('1.2.3+45', '1.2.3'), 0);
+      expect(cmp(' 1.2.3 ', '1.2.3'), 0);
+    });
+
+    test('non-numeric versions compare as 0', () {
+      expect(cmp('', '0.0.0'), 0);
+      expect(cmp('abc', '0.0.1'), lessThan(0));
     });
   });
 }
