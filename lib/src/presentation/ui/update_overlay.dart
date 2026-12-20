@@ -1,12 +1,14 @@
 import 'package:check_app_version/src/data/cache/snooze_manager.dart';
 import 'package:check_app_version/src/domain/entities/update_decision.dart';
+import 'package:check_app_version/src/presentation/ui/update_defaults.dart';
 import 'package:flutter/material.dart';
 
 /// A non-blocking overlay banner widget that notifies the
 /// user about an available update.
 ///
 /// Place this at the top of your widget tree (e.g. inside
-/// a [Stack]) to show a dismissible banner.
+/// a [Stack]) to show a dismissible banner. Mandatory updates have no
+/// close button.
 class UpdateOverlay extends StatefulWidget {
   /// Creates an [UpdateOverlay].
   const UpdateOverlay({
@@ -14,7 +16,7 @@ class UpdateOverlay extends StatefulWidget {
     required this.onOpenStore,
     this.onDismiss,
     this.message,
-    this.updateLabel = 'Update',
+    this.updateLabel = UpdateDefaults.updateLabel,
     this.snoozeDuration,
     super.key,
   });
@@ -45,6 +47,7 @@ class _UpdateOverlayState extends State<UpdateOverlay>
     with SingleTickerProviderStateMixin {
   late final AnimationController _controller;
   late final Animation<Offset> _slideAnimation;
+  bool _isDismissing = false;
 
   @override
   void initState() {
@@ -66,22 +69,22 @@ class _UpdateOverlayState extends State<UpdateOverlay>
     super.dispose();
   }
 
-  void _dismiss() {
-    if (widget.snoozeDuration != null) {
-      SnoozeManager.instance.snooze(widget.snoozeDuration!);
-    }
-    _controller.reverse().then((_) {
-      widget.onDismiss?.call();
-    });
+  Future<void> _dismiss() async {
+    if (_isDismissing) return;
+    _isDismissing = true;
+
+    final snoozeDuration = widget.snoozeDuration;
+    if (snoozeDuration != null) SnoozeManager.instance.snooze(snoozeDuration);
+
+    await _controller.reverse();
+    if (mounted) widget.onDismiss?.call();
   }
 
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final text =
-        widget.message ??
-        'A new version is available'
-            '${widget.decision.latestVersion != null ? " (v${widget.decision.latestVersion})" : ""}.';
+        widget.message ?? UpdateDefaults.overlayMessage(widget.decision);
 
     return SlideTransition(
       position: _slideAnimation,

@@ -3,7 +3,7 @@ description: >-
   Flutter in-app update and version checker via App Store, Google Play,
   or custom JSON. Supports force updates, smart snooze, UpdateGate
   widget, and Material/Cupertino UI.
-version: 3.1.1
+version: 3.2.0
 homepage: https://github.com/enzo-desimone/check_app_version
 repository: https://github.com/enzo-desimone/check_app_version
 issue_tracker: https://github.com/enzo-desimone/check_app_version/issues

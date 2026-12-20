@@ -1,5 +1,35 @@
 # Changelog
 
+## 3.2.0
+
+### Fixes
+
+- **Mandatory updates can no longer be bypassed**: tapping "Update" no longer closes a force-update dialog, modal or page (`popAfterPressed` is ignored for `isForceUpdate == true`).
+- **Version comparison**: suffixes no longer zero the last segment. `1.2.3-beta`, `1.2.3+4` and `v1.2.3` now compare equal to `1.2.3` (previously `1.2.0`).
+- **Non-numeric build numbers** (e.g. iOS `CFBundleVersion` `3.0.0.7`) no longer count as build `0`, which forced every user to update; build checks are skipped instead.
+- **Lenient JSON parsing**: a numeric `app_store_id`, quoted numbers or `"true"` no longer turn the whole check into `parseError` (which silently disabled force updates), and a malformed block of one platform no longer breaks the others.
+- **"Later" with `onLater`** now closes the dialog/modal, then calls the callback. Dismissing a soft prompt (tap outside, back, swipe) counts as "Later": the snooze is applied and `onLater` is called.
+- **`UpdateGate`**: a resume during a running check no longer stacks two prompts; the overlay style no longer rebuilds the wrapped child from scratch; `customChecker` results now respect snooze/skip, and a throwing `customChecker` is reported as `networkError`.
+- **Cached decisions keep their real reason** (e.g. `belowMinimum`); use the new `UpdateDecision.isCached` flag. `UpdateReason.cached` is deprecated and no longer returned.
+- **`UpdatePage`** shows a "new version available" text for soft updates instead of "no longer supported… version 0.0.0", and default texts never show `v0.0.0` for build-only minimums.
+- **Web**: `version.json` is resolved against `<base href>` (nested routes with path URL strategy and sub-folder deployments now work). If it can't be read the check returns `networkError` instead of comparing against `0.0.0`.
+- URLs with surrounding whitespace are recognized as HTTP sources; JSON responses are always decoded as UTF-8; `VersionInfo` equal objects now have equal hash codes.
+
+### Features
+
+- `CheckAppVersion.get(..., httpClient:)` for testing HTTP sources.
+- `fromStores()` `countryCode` now defaults to the device locale's country (falling back to `us`).
+- Concurrent checks of the same source share a single request; failed checks are never cached.
+- `CheckAppVersion.invalidateCache(source)` now takes the source passed to `get` (or `'store'`).
+- Snooze persistence hooks: `snoozedUntil`, `skippedVersions`, `restoreSnooze()` and `snoozeChanges`.
+- `VersionCheckHttpException` (with `statusCode`) is now exported.
+- Modal and page content scroll when it doesn't fit (landscape, large fonts).
+
+### Internal
+
+- `CheckAppVersion` moved to `lib/src/check_app_version_facade.dart`; check, cache and error handling are shared by `get` and `fromStores`, and dialog/modal button logic lives in one place.
+- Removed unused `VersionCheckController` and `GetVersionInfo`; stricter analyzer settings; 97 tests.
+
 ## 3.1.1
 
 - **Documentation & Example Showcase**: Updated the `example` app, `README.md`, and `pubspec.yaml` metadata (`documentation`) to showcase `CheckAppVersion.fromStores()`, `UpdateGate`, adaptive Cupertino dialogs, smart snooze, and platform feature matrix.

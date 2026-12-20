@@ -1,3 +1,5 @@
+import 'package:check_app_version/src/domain/entities/json_readers.dart';
+
 /// Per-platform version configuration extracted from the
 /// remote/local JSON document.
 class PlatformVersionConfig {
@@ -17,17 +19,24 @@ class PlatformVersionConfig {
   ///
   /// Accepts both `bundle_id` and `package_name` as the
   /// application identifier (falls back to the other).
+  ///
+  /// Parsing is lenient: numbers are accepted where strings are expected
+  /// (e.g. a numeric `app_store_id`), numeric strings where integers are
+  /// expected, and `"true"`/`"false"` for booleans. Values that cannot be
+  /// converted fall back to the field's default.
   factory PlatformVersionConfig.fromJson(Map<String, dynamic> json) {
     return PlatformVersionConfig(
       bundleId:
-          json['bundle_id'] as String? ?? json['package_name'] as String? ?? '',
-      appStoreId: json['app_store_id'] as String?,
-      productId: json['product_id'] as String?,
-      minRequiredVersion: json['min_required_version'] as String? ?? '0.0.0',
-      minRequiredBuild: json['min_required_build'] as int? ?? 0,
-      latestVersion: json['latest_version'] as String?,
-      latestBuild: json['latest_build'] as int?,
-      forceUpdate: json['force_update'] as bool? ?? false,
+          readString(json['bundle_id']) ??
+          readString(json['package_name']) ??
+          '',
+      appStoreId: readString(json['app_store_id']),
+      productId: readString(json['product_id']),
+      minRequiredVersion: readString(json['min_required_version']) ?? '0.0.0',
+      minRequiredBuild: readInt(json['min_required_build']) ?? 0,
+      latestVersion: readString(json['latest_version']),
+      latestBuild: readInt(json['latest_build']),
+      forceUpdate: readBool(json['force_update']) ?? false,
     );
   }
 

@@ -1,6 +1,7 @@
 import 'dart:convert';
 
-import 'package:check_app_version/src/data/datasources/endpoint_json_data_source.dart';
+import 'package:check_app_version/src/data/datasources/http_json.dart';
+import 'package:check_app_version/src/domain/entities/json_readers.dart';
 import 'package:check_app_version/src/domain/entities/supported_platform.dart';
 import 'package:http/http.dart' as http;
 
@@ -8,6 +9,14 @@ import 'package:http/http.dart' as http;
 /// (Apple App Store / macOS App Store via iTunes Search API, and
 /// Google Play Store for Android) and synthesizes a normalized
 /// version configuration map.
+///
+/// Limitations worth knowing:
+/// - Google Play has no public API: the version is scraped from the store
+///   page HTML and may stop working if Google changes its markup (the
+///   check then returns a parse error instead of a wrong result).
+/// - Stores publish a new version before every user can download it
+///   (staged rollouts, review propagation). With [forceUpdate] `true`
+///   users may be blocked on a version they cannot install yet.
 class StoreDataSource {
   /// Creates a [StoreDataSource].
   StoreDataSource({
@@ -46,114 +55,91 @@ class StoreDataSource {
 
   /// Queries the appropriate store and returns a standard `VersionInfo`
   /// JSON map compatible with `VersionInfo.fromJson`.
+  ///
+  /// Platforms without a supported store, and apps that the store does
+  /// not know, yield an empty `platforms` map (→ `platformUnsupported`).
   Future<Map<String, dynamic>> load() async {
     return switch (platform) {
       SupportedPlatform.ios || SupportedPlatform.macos => _loadFromAppleStore(),
       SupportedPlatform.android => _loadFromPlayStore(),
-      _ => Future.value(<String, dynamic>{
-        'app_id': bundleId,
-        'platforms': <String, dynamic>{},
-      }),
+      _ => Future.value(_emptyResult()),
     };
   }
 
   Future<Map<String, dynamic>> _loadFromAppleStore() async {
-    final client = _client ?? http.Client();
-    try {
-      final entity = platform == SupportedPlatform.macos
-          ? '&entity=macSoftware'
-          : '';
-      final queryParam = (appStoreId != null && appStoreId!.trim().isNotEmpty)
-          ? 'id=${Uri.encodeQueryComponent(appStoreId!.trim())}'
-          : 'bundleId=${Uri.encodeQueryComponent(bundleId)}';
-      final url =
-          'https://itunes.apple.com/lookup?'
-          '$queryParam&country=${Uri.encodeQueryComponent(countryCode)}$entity';
+    final trackId = appStoreId?.trim();
+    final uri = Uri.https('itunes.apple.com', '/lookup', {
+      if (trackId != null && trackId.isNotEmpty)
+        'id': trackId
+      else
+        'bundleId': bundleId,
+      'country': countryCode,
+      if (platform == SupportedPlatform.macos) 'entity': 'macSoftware',
+    });
 
-      final response = await client.get(Uri.parse(url)).timeout(timeout);
-      if (response.statusCode != 200) {
-        throw HttpException('HTTP ${response.statusCode}', url: url);
-      }
+    final response = await getOk(uri, timeout: timeout, client: _client);
+    final decoded = decodeJsonObject(
+      response.bodyBytes,
+      source: 'StoreDataSource (iTunes)',
+    );
 
-      final decoded = json.decode(response.body);
-      if (decoded is! Map<String, dynamic>) {
-        throw const FormatException(
-          'StoreDataSource: iTunes response is not a JSON object.',
-        );
-      }
+    final results = decoded['results'];
+    final first = results is List && results.isNotEmpty
+        ? readMap(results.first)
+        : null;
+    if (first == null) return _emptyResult();
 
-      final results = decoded['results'];
-      if (results is! List || results.isEmpty) {
-        return <String, dynamic>{
-          'app_id': bundleId,
-          'platforms': <String, dynamic>{},
-        };
-      }
-
-      final first = results.first as Map<String, dynamic>;
-      final storeVersion = (first['version'] as String?)?.trim();
-      final resolvedTrackId = first['trackId']?.toString() ?? appStoreId;
-
-      if (storeVersion == null || storeVersion.isEmpty) {
-        throw const FormatException(
-          'StoreDataSource: missing version in iTunes lookup result.',
-        );
-      }
-
-      return _buildNormalizedJson(
-        storeVersion: storeVersion,
-        resolvedAppStoreId: resolvedTrackId,
+    final storeVersion = readString(first['version'])?.trim();
+    if (storeVersion == null || storeVersion.isEmpty) {
+      throw const FormatException(
+        'StoreDataSource: missing version in iTunes lookup result.',
       );
-    } finally {
-      if (_client == null) client.close();
     }
+
+    return _buildNormalizedJson(
+      storeVersion: storeVersion,
+      resolvedAppStoreId: readString(first['trackId']) ?? trackId,
+    );
   }
 
   Future<Map<String, dynamic>> _loadFromPlayStore() async {
-    final client = _client ?? http.Client();
-    try {
-      final url =
-          'https://play.google.com/store/apps/details'
-          '?id=${Uri.encodeQueryComponent(bundleId)}'
-          '&hl=en&gl=${Uri.encodeQueryComponent(countryCode)}';
+    final uri = Uri.https('play.google.com', '/store/apps/details', {
+      'id': bundleId,
+      'hl': 'en',
+      'gl': countryCode,
+    });
 
-      final response = await client.get(Uri.parse(url)).timeout(timeout);
-      if (response.statusCode != 200) {
-        throw HttpException('HTTP ${response.statusCode}', url: url);
-      }
-
-      final storeVersion = extractPlayStoreVersion(response.body);
-      if (storeVersion == null || storeVersion.isEmpty) {
-        throw const FormatException(
-          'StoreDataSource: could not extract version from Google Play page.',
-        );
-      }
-
-      return _buildNormalizedJson(storeVersion: storeVersion);
-    } finally {
-      if (_client == null) client.close();
+    final response = await getOk(uri, timeout: timeout, client: _client);
+    final html = utf8.decode(response.bodyBytes, allowMalformed: true);
+    final storeVersion = extractPlayStoreVersion(html);
+    if (storeVersion == null || storeVersion.isEmpty) {
+      throw const FormatException(
+        'StoreDataSource: could not extract version from Google Play page.',
+      );
     }
+
+    return _buildNormalizedJson(storeVersion: storeVersion);
   }
+
+  static final List<RegExp> _playStoreVersionPatterns = [
+    RegExp(r'\[\[\["(\d+(?:\.\d+)+[a-zA-Z0-9._-]*)"\]\]'),
+    RegExp(r'"softwareVersion"\s*:\s*"(\d+(?:\.\d+)+[^"]*)"'),
+    RegExp(r'Current Version.*?>(\d+(?:\.\d+)+[^<]*)<', dotAll: true),
+  ];
 
   /// Extracts the version string from Google Play Store HTML content.
   static String? extractPlayStoreVersion(String html) {
-    final patterns = <RegExp>[
-      RegExp(r'\[\[\["(\d+(?:\.\d+)+[a-zA-Z0-9._-]*)"\]\]'),
-      RegExp(r'"softwareVersion"\s*:\s*"(\d+(?:\.\d+)+[^"]*)"'),
-      RegExp(r'Current Version.*?>(\d+(?:\.\d+)+[^<]*)<', dotAll: true),
-    ];
-
-    for (final regex in patterns) {
-      final match = regex.firstMatch(html);
-      if (match != null && match.groupCount >= 1) {
-        final candidate = match.group(1)?.trim();
-        if (candidate != null && candidate.isNotEmpty) {
-          return candidate;
-        }
-      }
+    for (final regex in _playStoreVersionPatterns) {
+      final candidate = regex.firstMatch(html)?.group(1)?.trim();
+      if (candidate != null && candidate.isNotEmpty) return candidate;
     }
     return null;
   }
+
+  Map<String, dynamic> _emptyResult() => <String, dynamic>{
+    'app_id': bundleId,
+    'platforms': <String, dynamic>{},
+  };
 
   Map<String, dynamic> _buildNormalizedJson({
     required String storeVersion,
