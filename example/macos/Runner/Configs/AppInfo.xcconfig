@@ -5,10 +5,10 @@
 // 'flutter create' template.
 
 // The application's name. By default this is also the title of the Flutter window.
-PRODUCT_NAME = example
+PRODUCT_NAME = check_app_version_example
 
 // The application's bundle identifier
-PRODUCT_BUNDLE_IDENTIFIER = com.besimsoft.example
+PRODUCT_BUNDLE_IDENTIFIER = it.vdes.checkAppVersionExample
 
 // The copyright displayed in application information
-PRODUCT_COPYRIGHT = Copyright © 2022 com.besimsoft. All rights reserved.
+PRODUCT_COPYRIGHT = Copyright © 2026 it.vdes. All rights reserved.

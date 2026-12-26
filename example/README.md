@@ -1,16 +1,45 @@
-# Check App Version — Flutter Example App
+# 🎫 check_app_version example
 
-Interactive showcase demonstrating all features of the [`check_app_version`](https://pub.dev/packages/check_app_version) package across **Android, iOS, Web (WASM), macOS, Windows, and Linux**:
+A ticket gate. The ticket is the version of this app, and the wheels are the rules on your server: turn them, and see who gets through.
 
-- **Zero-Backend Store Lookup (`CheckAppVersion.fromStores()`)**: Queries the Apple App Store and Google Play Store directly.
-- **Declarative `UpdateGate` Wrapper**: Automatically checks for updates on startup and when resuming from the background (`checkOnResume: true`).
-- **Material 3 & Adaptive Cupertino Dialogs (`adaptive: true`)**: Native iOS/macOS `CupertinoAlertDialog` and themed Material 3 `AlertDialog`.
-- **Smart Snooze & Skip Version**: Built-in `"Remind me later"` (`snoozeDuration`) and `"Skip this version"` (`showSkipVersion: true`) support.
-- **Modal Bottom Sheet, Full-Screen Blocking Page & Animated Top Overlay Banner**.
+<p align="center">
+  <img src="example.webp" alt="The example on a desktop, with the gate shut, and on a phone, with the gate open" width="820" />
+</p>
 
-## Run the Example
+---
+
+## 🚀 Run it
+
+You need Flutter 3.47 or later.
 
 ```bash
-cd example
 flutter run
 ```
+
+There is nothing to set up: the rules are in the app, instead of on a server. It runs on Android, iOS, macOS, Windows, Linux and the web, in every window size.
+
+---
+
+## 🎟 What to try
+
+1. Go through the gate. This app is version 1.4.2, and the oldest allowed is 1.5.0: the notice cannot be closed.
+2. Turn off **Stop the versions that are too old**. The same update is now optional.
+3. Press **Later**, or **Skip this version**, and go through again: there is no notice.
+4. Set both versions to 1.4.2. There is nothing to say.
+5. Choose another notice: dialog, sheet, page or banner.
+
+Below the gate there is the code to copy, always up to date with your choices.
+
+The holes are not random: every outcome has its own, like the punches of real ticket inspectors.
+
+---
+
+## 🗂 Where to look
+
+| File                                             | What it shows                                                    |
+| ------------------------------------------------ | ---------------------------------------------------------------- |
+| [`lib/main.dart`](lib/main.dart)                 | The check, and the four notices                                  |
+| [`lib/src/gate_view.dart`](lib/src/gate_view.dart) | What every reason means, and a screen that adapts to every size |
+| [`lib/src/gate_theme.dart`](lib/src/gate_theme.dart) | How to give the notices the style of your app                |
+| [`test/widget_test.dart`](test/widget_test.dart) | How to choose the installed version in your tests                |
+| [`version.json`](version.json)                   | A complete file, with all the platforms                          |

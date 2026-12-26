@@ -1,5 +1,12 @@
 # Changelog
 
+## 3.2.1
+
+No changes to the code of the package.
+
+- **New documentation**: a shorter README, and separate guides for [the file](doc/version-json.md), [the notices](doc/notices.md), [the checks](doc/checking.md) and [the migration](doc/migration.md) from 2.x, 3.0 and 3.1.
+- **New example**: a ticket gate, where you choose the rules and see who gets through. It runs on all six platforms.
+
 ## 3.2.0
 
 ### Fixes

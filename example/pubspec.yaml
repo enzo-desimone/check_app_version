@@ -1,10 +1,11 @@
-name: example
-description: Flutter example for check_app_version
-publish_to: 'none'
-version: 1.0.0+2
+name: check_app_version_example
+description: "A ticket gate that lets apps through by version: the example of check_app_version."
+publish_to: none
+version: 1.4.2+42
 
 environment:
-  sdk: '>=3.10.0 <4.0.0'
+  sdk: ^3.13.0
+  flutter: ">=3.47.0"
 
 dependencies:
   check_app_version:
@@ -13,9 +14,25 @@ dependencies:
     sdk: flutter
 
 dev_dependencies:
+  flutter_lints: ^6.0.0
   flutter_test:
     sdk: flutter
-  flutter_lints: ^6.0.0
+  package_info_plus: any
 
 flutter:
   uses-material-design: true
+
+  # Both are under the SIL Open Font License: see fonts/OFL.txt.
+  fonts:
+    - family: Libre Franklin
+      fonts:
+        - asset: fonts/LibreFranklin-Medium.ttf
+          weight: 500
+        - asset: fonts/LibreFranklin-ExtraBold.ttf
+          weight: 800
+    - family: JetBrains Mono
+      fonts:
+        - asset: fonts/JetBrainsMono-Medium.ttf
+          weight: 500
+        - asset: fonts/JetBrainsMono-Bold.ttf
+          weight: 700
